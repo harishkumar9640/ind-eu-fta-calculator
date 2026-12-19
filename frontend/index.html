@@ -83,7 +83,7 @@
         <h3 class="text-base font-semibold">Unlock Your Full PSR Audit &amp; Self-Certification Checklist</h3>
         <p class="text-xs text-slate-300 mt-0.5 mb-4">Enter your business details to generate your Statement on Origin eligibility report.</p>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
-          <input id="workEmail" type="email" placeholder="Corporate Work Email (name@company.com) *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          <input id="workEmail" type="email" placeholder="Email Address (Gmail / Work Email) *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
           <input id="companyName" type="text" placeholder="Company Name *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
           <input id="phone" type="text" placeholder="WhatsApp / Mobile (+91...) *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
         </div>
@@ -186,7 +186,7 @@
 
       errEl.classList.add("hidden");
 
-      const blocked = ["gmail.com","yahoo.com","yahoo.co.in","hotmail.com","outlook.com","rediffmail.com","icloud.com","example.com","test.com","mailinator.com","yopmail.com"];
+      const blocked = ["example.com","test.com","abc.com","xyz.com","mailinator.com","tempmail.com","yopmail.com"];
       const dom = workEmail.includes("@") ? workEmail.split("@")[1].toLowerCase() : "";
       if (!dom || blocked.includes(dom)) {
         errEl.textContent = "Please use your official corporate email (free @" + (dom || "personal") + " emails are not accepted).";

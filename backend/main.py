@@ -97,11 +97,7 @@ def search_tariff(q: str, direction: str = "IN_TO_EU", annual_value: float = 100
 
 @app.post("/api/psr-evaluate")
 
-BLOCKED_DOMAINS = {
-    "gmail.com", "yahoo.com", "yahoo.co.in", "hotmail.com", "outlook.com",
-    "rediffmail.com", "icloud.com", "aol.com", "protonmail.com", "zoho.com",
-    "example.com", "test.com", "mailinator.com", "tempmail.com", "yopmail.com"
-}
+BLOCKED_DOMAINS = {"example.com","test.com","abc.com","xyz.com","mailinator.com","tempmail.com","yopmail.com","guerrillamail.com"}
 
 def validate_b2b_lead(email: str, company: str, phone: Optional[str]):
     email_clean = email.strip().lower()
