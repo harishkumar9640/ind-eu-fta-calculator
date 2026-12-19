@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IND–EU FTA Tariff Savings & Statement on Origin Calculator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+  <div class="max-w-4xl mx-auto px-4 py-10">
+    <!-- Header -->
+    <div class="mb-8">
+      <span class="inline-block bg-blue-100 text-blue-800 text-xs font-semibold px-3 py-1 rounded-full mb-3">
+        IND-EU FTA (Signed Dec 16, 2026) &bull; B2B Compliance Tool
+      </span>
+      <h1 class="text-3xl font-bold tracking-tight text-slate-900">
+        India–EU FTA Tariff Savings &amp; Statement on Origin Calculator
+      </h1>
+      <p class="text-slate-600 mt-1">
+        Check your zero-duty tariff cut and verify if your Bill of Materials passes EU–India Product-Specific Rules (PSRs).
+      </p>
+    </div>
+
+    <!-- Step 1: Tariff Savings Lookup -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
+      <h2 class="text-lg font-semibold mb-4">Step 1: Select Trade Direction &amp; Product</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Trade Direction</label>
+          <select id="direction" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+            <option value="IN_TO_EU">India Export &rarr; EU Import</option>
+            <option value="EU_TO_IN">EU Import &rarr; India Import</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Product Keyword or HS Code</label>
+          <input id="query" type="text" value="tshirt" placeholder="e.g. tshirt, shrimp, 640399, wine"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Annual Shipment Value (&#8377; INR)</label>
+          <input id="annualValue" type="number" value="15000000"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        </div>
+      </div>
+
+      <button id="searchBtn" type="button" onclick="searchTariff()"
+              class="mt-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition">
+        Calculate Duty Savings
+      </button>
+
+      <div id="searchError" class="hidden mt-3 text-sm text-red-600"></div>
+      <div id="tariffResults" class="mt-5 space-y-3"></div>
+    </div>
+
+    <!-- Step 2: PSR Origin Eligibility & Lead Gate -->
+    <div id="psrSection" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
+      <h2 class="text-lg font-semibold mb-1">Step 2: Verify Statement on Origin Eligibility (PSR Check)</h2>
+      <p class="text-sm text-slate-600 mb-4">Selected HS Code: <strong id="selectedHs" class="text-blue-700"></strong></p>
+
+      <div class="mb-4 max-w-xs">
+        <label class="block text-xs font-medium text-slate-600 mb-1">Final Product Ex-Works (EXW) Unit Price (&#8377; INR)</label>
+        <input id="exWorksPrice" type="number" value="1000"
+               class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+      </div>
+
+      <label class="block text-xs font-medium text-slate-600 mb-2">Imported / Non-Originating Raw Materials</label>
+      <div id="bomRows" class="space-y-2 mb-3">
+        <div class="grid grid-cols-4 gap-2 bom-row">
+          <input type="text" value="Imported Fabric" placeholder="Material Name" class="bom-name border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="text" value="5208" placeholder="HS Code" class="bom-hs border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="text" value="CN" placeholder="Origin (e.g. CN, DE)" class="bom-origin border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="number" value="320" placeholder="Cost (INR)" class="bom-cost border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        </div>
+      </div>
+
+      <button type="button" onclick="addBomRow()" class="text-xs font-semibold text-blue-600 hover:underline mb-5 inline-block">
+        + Add Another Raw Material
+      </button>
+
+      <!-- Lead Capture Box -->
+      <div class="bg-slate-900 text-white rounded-xl p-5">
+        <h3 class="text-base font-semibold">Unlock Your Full PSR Audit &amp; Self-Certification Checklist</h3>
+        <p class="text-xs text-slate-300 mt-0.5 mb-4">Enter your business details to generate your Statement on Origin eligibility report.</p>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+          <input id="workEmail" type="email" placeholder="Work Email *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          <input id="companyName" type="text" placeholder="Company Name *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          <input id="phone" type="text" placeholder="Phone / WhatsApp" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <button id="auditBtn" type="button" onclick="submitAudit()"
+                class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition">
+          Generate Free FTA Eligibility Audit
+        </button>
+        <div id="auditError" class="hidden mt-3 text-xs text-red-300"></div>
+      </div>
+    </div>
+
+    <!-- Step 3: Final Audit Report Output -->
+    <div id="auditResult" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-6"></div>
+  </div>
+
+  <script>
+    const API_BASE = "http://127.0.0.1:8000";
+    let currentHsCode = "";
+
+    async function searchTariff() {
+      const q = document.getElementById("query").value.trim();
+      const direction = document.getElementById("direction").value;
+      const annualValue = parseFloat(document.getElementById("annualValue").value) || 0;
+      const errEl = document.getElementById("searchError");
+      const listEl = document.getElementById("tariffResults");
+
+      errEl.classList.add("hidden");
+      listEl.innerHTML = "";
+
+      try {
+        const res = await fetch(`${API_BASE}/api/search-tariff?q=${encodeURIComponent(q)}&direction=${direction}&annual_value=${annualValue}`);
+        if (!res.ok) throw new Error("No matching HS code found.");
+        const data = await res.json();
+        const matches = data.matches || data.results || [];
+        if (!matches.length) throw new Error("No matching HS code found.");
+
+        matches.forEach(item => {
+          const card = document.createElement("div");
+          card.className = "border border-slate-200 rounded-lg p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-slate-50";
+          card.innerHTML = `
+            <div>
+              <span class="text-xs font-mono bg-slate-200 text-slate-800 px-2 py-0.5 rounded">HS ${item.hs_code}</span>
+              <h3 class="font-semibold text-slate-900 mt-1">${item.description}</h3>
+              <p class="text-xs text-slate-600 mt-1">
+                Pre-FTA MFN Duty: <strong>${item.mfn_rate}%</strong> &rarr; FTA Duty: <strong class="text-emerald-700">${item.fta_base_rate}%</strong> (${item.staging_category})
+              </p>
+              <p class="text-sm font-semibold text-emerald-700 mt-1">
+                Estimated Annual Duty Saved: &#8377;${Number(item.estimated_annual_duty_saved).toLocaleString("en-IN")}
+              </p>
+            </div>
+            <button type="button" onclick="selectHs('${item.hs_code}')"
+                    class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2.5 rounded-lg shrink-0">
+              Check Origin Eligibility &rarr;
+            </button>
+          `;
+          listEl.appendChild(card);
+        });
+      } catch (err) {
+        errEl.textContent = 'No matching HS code found. Try "tshirt", "shrimp", "640399", "wine", or "olive".';
+        errEl.classList.remove("hidden");
+      }
+    }
+
+    function selectHs(hs) {
+      currentHsCode = hs;
+      document.getElementById("selectedHs").textContent = hs;
+      document.getElementById("psrSection").classList.remove("hidden");
+      document.getElementById("auditResult").classList.add("hidden");
+      document.getElementById("psrSection").scrollIntoView({ behavior: "smooth" });
+    }
+
+    function addBomRow() {
+      const container = document.getElementById("bomRows");
+      const row = document.createElement("div");
+      row.className = "grid grid-cols-4 gap-2 bom-row";
+      row.innerHTML = `
+        <input type="text" placeholder="Material Name" class="bom-name border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        <input type="text" placeholder="HS Code" class="bom-hs border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        <input type="text" placeholder="Origin (e.g. CN, DE)" class="bom-origin border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        <input type="number" placeholder="Cost (INR)" class="bom-cost border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+      `;
+      container.appendChild(row);
+    }
+
+    async function submitAudit() {
+      const workEmail = document.getElementById("workEmail").value.trim();
+      const companyName = document.getElementById("companyName").value.trim();
+      const phone = document.getElementById("phone").value.trim();
+      const direction = document.getElementById("direction").value;
+      const annualValue = parseFloat(document.getElementById("annualValue").value) || 0;
+      const exWorksPrice = parseFloat(document.getElementById("exWorksPrice").value) || 0;
+      const errEl = document.getElementById("auditError");
+      const outEl = document.getElementById("auditResult");
+
+      errEl.classList.add("hidden");
+
+      if (!workEmail || !companyName) {
+        errEl.textContent = "Please enter both your Work Email and Company Name.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      const inputs = [];
+      document.querySelectorAll(".bom-row").forEach(row => {
+        const name = row.querySelector(".bom-name").value.trim();
+        const hs_code = row.querySelector(".bom-hs").value.trim();
+        const origin_country = row.querySelector(".bom-origin").value.trim().toUpperCase();
+        const cost = parseFloat(row.querySelector(".bom-cost").value) || 0;
+        if (name || cost > 0) {
+          inputs.push({ name: name || "Material", hs_code, origin_country: origin_country || "CN", cost });
+        }
+      });
+
+      const btn = document.getElementById("auditBtn");
+      btn.textContent = "Generating Audit...";
+      btn.disabled = true;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/evaluate-psr`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            work_email: workEmail,
+            company_name: companyName,
+            gstin_or_iec: phone,
+            direction,
+            hs_code: currentHsCode,
+            annual_shipment_value: annualValue,
+            ex_works_price: exWorksPrice,
+            inputs
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail));
+        }
+
+        const evalData = data.psr_evaluation || data.evaluation || {};
+        const passed = evalData.status === "PASS";
+        const badgeClass = passed ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800";
+        const shortId = data.lead_id.slice(0, 8);
+
+        outEl.innerHTML = `
+          <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
+            <h3 class="text-lg font-bold text-slate-900">FTA Origin Audit Report (#${shortId.toUpperCase()})</h3>
+            <span class="px-3 py-1 rounded-full text-xs font-bold ${badgeClass}">${evalData.status}</span>
+          </div>
+          <p class="text-sm text-slate-700 mb-3">${evalData.summary || ""}</p>
+          <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+            <p class="text-sm text-blue-900"><strong>Next Step:</strong> ${data.recommended_action}</p>
+          </div>
+          <div class="mt-4 pt-3 border-t border-slate-200">
+            <a href="${API_BASE}/api/download-report/${shortId}" target="_blank"
+               class="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-lg shadow-sm transition">
+              Download Official PDF Audit Report &darr;
+            </a>
+          </div>
+        `;
+        outEl.classList.remove("hidden");
+        outEl.scrollIntoView({ behavior: "smooth" });
+      } catch (err) {
+        errEl.textContent = "Error generating audit: " + err.message;
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.textContent = "Generate Free FTA Eligibility Audit";
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
