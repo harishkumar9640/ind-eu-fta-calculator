@@ -34,12 +34,12 @@
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-600 mb-1">Product Keyword or HS Code</label>
-          <input id="query" type="text" value="tshirt" placeholder="e.g. tshirt, shrimp, 640399, wine"
+          <input id="query" type="text" value="" placeholder="e.g. cotton tshirt, shrimp, 640399, olive oil" placeholder="e.g. tshirt, shrimp, 640399, wine"
                  class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-600 mb-1">Annual Shipment Value (&#8377; INR)</label>
-          <input id="annualValue" type="number" value="15000000"
+          <input id="annualValue" type="number" value="" placeholder="e.g. 15000000"
                  class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
         </div>
       </div>
@@ -60,17 +60,17 @@
 
       <div class="mb-4 max-w-xs">
         <label class="block text-xs font-medium text-slate-600 mb-1">Final Product Ex-Works (EXW) Unit Price (&#8377; INR)</label>
-        <input id="exWorksPrice" type="number" value="1000"
+        <input id="exWorksPrice" type="number" value="" placeholder="e.g. 1000"
                class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
       </div>
 
       <label class="block text-xs font-medium text-slate-600 mb-2">Imported / Non-Originating Raw Materials</label>
       <div id="bomRows" class="space-y-2 mb-3">
         <div class="grid grid-cols-4 gap-2 bom-row">
-          <input type="text" value="Imported Fabric" placeholder="Material Name" class="bom-name border border-slate-300 rounded-lg px-3 py-2 text-sm" />
-          <input type="text" value="5208" placeholder="HS Code" class="bom-hs border border-slate-300 rounded-lg px-3 py-2 text-sm" />
-          <input type="text" value="CN" placeholder="Origin (e.g. CN, DE)" class="bom-origin border border-slate-300 rounded-lg px-3 py-2 text-sm" />
-          <input type="number" value="320" placeholder="Cost (INR)" class="bom-cost border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="text" value="" placeholder="Material Name (e.g. Fabric)" placeholder="Material Name" class="bom-name border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="text" value="" placeholder="Input HS Code (e.g. 5208)" placeholder="HS Code" class="bom-hs border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="text" value="" placeholder="Origin (e.g. CN, DE)" placeholder="Origin (e.g. CN, DE)" class="bom-origin border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="number" value="" placeholder="Cost (INR)" placeholder="Cost (INR)" class="bom-cost border border-slate-300 rounded-lg px-3 py-2 text-sm" />
         </div>
       </div>
 
@@ -83,9 +83,9 @@
         <h3 class="text-base font-semibold">Unlock Your Full PSR Audit &amp; Self-Certification Checklist</h3>
         <p class="text-xs text-slate-300 mt-0.5 mb-4">Enter your business details to generate your Statement on Origin eligibility report.</p>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
-          <input id="workEmail" type="email" placeholder="Work Email *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          <input id="workEmail" type="email" placeholder="Corporate Work Email (name@company.com) *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
           <input id="companyName" type="text" placeholder="Company Name *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
-          <input id="phone" type="text" placeholder="Phone / WhatsApp" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          <input id="phone" type="text" placeholder="WhatsApp / Mobile (+91...) *" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
         </div>
         <button id="auditBtn" type="button" onclick="submitAudit()"
                 class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition">
@@ -97,6 +97,12 @@
 
     <!-- Step 3: Final Audit Report Output -->
     <div id="auditResult" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-6"></div>
+
+    <footer class="mt-10 pt-6 border-t border-slate-200 text-center text-xs text-slate-500">
+      Need custom IND-EU FTA Statement on Origin setup or BoM audit? Contact <strong>Harish</strong> at
+      <a href="mailto:sourav1972h@yahoo.com" class="text-blue-600 hover:underline">sourav1972h@yahoo.com</a>
+      or Telegram <strong>Hkc 21</strong>.
+    </footer>
   </div>
 
   <script>
@@ -180,6 +186,23 @@
 
       errEl.classList.add("hidden");
 
+      const blocked = ["gmail.com","yahoo.com","yahoo.co.in","hotmail.com","outlook.com","rediffmail.com","icloud.com","example.com","test.com","mailinator.com","yopmail.com"];
+      const dom = workEmail.includes("@") ? workEmail.split("@")[1].toLowerCase() : "";
+      if (!dom || blocked.includes(dom)) {
+        errEl.textContent = "Please use your official corporate email (free @" + (dom || "personal") + " emails are not accepted).";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      if (companyName.length < 4 || ["abc","xyz","test","demo","company"].includes(companyName.toLowerCase())) {
+        errEl.textContent = "Please enter your full registered Company / Firm Name.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      if (phone.replace(/\D/g, "").length < 10) {
+        errEl.textContent = "Please enter a valid 10-digit WhatsApp / Mobile number.";
+        errEl.classList.remove("hidden");
+        return;
+      }
       if (!workEmail || !companyName) {
         errEl.textContent = "Please enter both your Work Email and Company Name.";
         errEl.classList.remove("hidden");

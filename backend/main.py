@@ -1,3 +1,4 @@
+import re
 import os
 import json
 from typing import List, Optional
@@ -95,9 +96,34 @@ def search_tariff(q: str, direction: str = "IN_TO_EU", annual_value: float = 100
     return {"matches": results, "results": results}
 
 @app.post("/api/psr-evaluate")
+
+BLOCKED_DOMAINS = {
+    "gmail.com", "yahoo.com", "yahoo.co.in", "hotmail.com", "outlook.com",
+    "rediffmail.com", "icloud.com", "aol.com", "protonmail.com", "zoho.com",
+    "example.com", "test.com", "mailinator.com", "tempmail.com", "yopmail.com"
+}
+
+def validate_b2b_lead(email: str, company: str, phone: Optional[str]):
+    email_clean = email.strip().lower()
+    if "@" not in email_clean:
+        raise HTTPException(status_code=400, detail="Please enter a valid corporate work email address.")
+    domain = email_clean.split("@")[-1]
+    if domain in BLOCKED_DOMAINS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Please use your official company email address (personal @{domain} emails are not accepted for B2B audit reports)."
+        )
+    comp_clean = company.strip()
+    if len(comp_clean) < 4 or comp_clean.lower() in {"abc", "xyz", "test", "demo", "company", "na", "n/a"}:
+        raise HTTPException(status_code=400, detail="Please enter your registered Company / Firm Name (minimum 4 characters).")
+    digits = re.sub(r"\D", "", phone or "")
+    if len(digits) < 10:
+        raise HTTPException(status_code=400, detail="Please enter a valid 10-digit WhatsApp / Mobile number for audit delivery.")
+
 @app.post("/api/evaluate-psr")
 async def evaluate_and_capture_lead(request: Request):
     raw = await request.json()
+    validate_b2b_lead(raw.get('work_email') or raw.get('email') or '', raw.get('company_name') or raw.get('companyName') or '', raw.get('gstin_or_iec') or raw.get('phone') or '')
     work_email = str(raw.get("work_email") or raw.get("email") or "").strip()
     company_name = str(raw.get("company_name") or raw.get("companyName") or raw.get("company") or "").strip()
     if not work_email or not company_name:
