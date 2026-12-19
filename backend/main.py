@@ -1,5 +1,5 @@
-import re
 import os
+import re
 import json
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, Request
@@ -21,21 +21,32 @@ app = FastAPI(title="IND-EU FTA HS-Code & PSR Calculator API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 DEFAULT_DB = "postgresql://fta_admin:fta_secret_password@localhost:5432/ind_eu_fta"
 
+BLOCKED_DOMAINS = {
+    "example.com", "test.com", "abc.com", "xyz.com",
+    "mailinator.com", "tempmail.com", "yopmail.com", "guerrillamail.com"
+}
+
 def get_db():
     return psycopg2.connect(os.getenv("DATABASE_URL", DEFAULT_DB), cursor_factory=RealDictCursor)
 
-class BomItemRequest(BaseModel):
-    name: str
-    hs_code: str
-    origin_country: str
-    cost: float
+def validate_b2b_lead(email: str, company: str, phone: str):
+    e = email.strip().lower()
+    if "@" not in e:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    dom = e.split("@")[-1]
+    if dom in BLOCKED_DOMAINS:
+        raise HTTPException(status_code=400, detail=f"Please enter a genuine email address (@{dom} is not accepted).")
+    if len(company.strip()) < 4 or company.strip().lower() in {"abc", "xyz", "test", "demo", "company"}:
+        raise HTTPException(status_code=400, detail="Please enter your registered Company / Firm Name (minimum 4 characters).")
+    if len(re.sub(r"\D", "", phone or "")) < 10:
+        raise HTTPException(status_code=400, detail="Please enter a valid 10-digit Mobile / WhatsApp number.")
 
 @app.get("/api/health")
 def health():
@@ -60,24 +71,6 @@ def search_tariff(q: str, direction: str = "IN_TO_EU", annual_value: float = 100
         (direction, f"{clean_q}%", f"%{clean_q}%"),
     )
     rows = cur.fetchall()
-    if not rows and os.getenv("OPENAI_API_KEY"):
-        try:
-            emb = get_embedding(clean_q)
-            cur.execute(
-                """
-                SELECT h.hs_code, h.description, t.direction, t.mfn_rate, t.fta_base_rate,
-                       t.staging_category, t.trq_quota_tonnes
-                FROM hs_nomenclature h
-                JOIN tariff_schedules t ON h.hs_code = t.hs_code
-                WHERE t.direction = %s AND h.embedding IS NOT NULL
-                ORDER BY h.embedding <=> %s::vector
-                LIMIT 3;
-                """,
-                (direction, str(emb)),
-            )
-            rows = cur.fetchall()
-        except Exception:
-            pass
     cur.close()
     conn.close()
     if not rows:
@@ -95,49 +88,26 @@ def search_tariff(q: str, direction: str = "IN_TO_EU", annual_value: float = 100
         })
     return {"matches": results, "results": results}
 
-@app.post("/api/psr-evaluate")
-
-BLOCKED_DOMAINS = {"example.com","test.com","abc.com","xyz.com","mailinator.com","tempmail.com","yopmail.com","guerrillamail.com"}
-
-def validate_b2b_lead(email: str, company: str, phone: Optional[str]):
-    email_clean = email.strip().lower()
-    if "@" not in email_clean:
-        raise HTTPException(status_code=400, detail="Please enter a valid corporate work email address.")
-    domain = email_clean.split("@")[-1]
-    if domain in BLOCKED_DOMAINS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Please use your official company email address (personal @{domain} emails are not accepted for B2B audit reports)."
-        )
-    comp_clean = company.strip()
-    if len(comp_clean) < 4 or comp_clean.lower() in {"abc", "xyz", "test", "demo", "company", "na", "n/a"}:
-        raise HTTPException(status_code=400, detail="Please enter your registered Company / Firm Name (minimum 4 characters).")
-    digits = re.sub(r"\D", "", phone or "")
-    if len(digits) < 10:
-        raise HTTPException(status_code=400, detail="Please enter a valid 10-digit WhatsApp / Mobile number for audit delivery.")
-
 @app.post("/api/evaluate-psr")
 async def evaluate_and_capture_lead(request: Request):
     raw = await request.json()
-    validate_b2b_lead(raw.get('work_email') or raw.get('email') or '', raw.get('company_name') or raw.get('companyName') or '', raw.get('gstin_or_iec') or raw.get('phone') or '')
     work_email = str(raw.get("work_email") or raw.get("email") or "").strip()
-    company_name = str(raw.get("company_name") or raw.get("companyName") or raw.get("company") or "").strip()
-    if not work_email or not company_name:
-        raise HTTPException(status_code=400, detail="Work email and company name are required.")
+    company_name = str(raw.get("company_name") or raw.get("companyName") or "").strip()
+    phone = str(raw.get("gstin_or_iec") or raw.get("phone") or "").strip()
+    validate_b2b_lead(work_email, company_name, phone)
 
-    gstin_or_iec = raw.get("gstin_or_iec") or raw.get("gstin") or raw.get("phone")
     direction = str(raw.get("direction") or "IN_TO_EU")
     hs_code = str(raw.get("hs_code") or raw.get("hsCode") or "").strip()
     annual_shipment_value = float(raw.get("annual_shipment_value") or raw.get("annual_export_val_inr") or 0)
     ex_works_price = float(raw.get("ex_works_price") or raw.get("exWorksPrice") or 0)
-    raw_inputs = raw.get("inputs") or raw.get("non_originating_inputs") or raw.get("materials") or []
+    raw_inputs = raw.get("inputs") or raw.get("non_originating_inputs") or []
 
     bom_objects = [
         BomInput(
-            name=str(i.get("name") or i.get("description") or "Imported Input"),
-            hs_code=str(i.get("hs_code") or i.get("hsCode") or ""),
-            origin_country=str(i.get("origin_country") or i.get("originCountry") or i.get("country") or "CN").upper(),
-            cost_inr=float(i.get("cost") or i.get("value") or 0),
+            name=str(i.get("name") or "Imported Material"),
+            hs_code=str(i.get("hs_code") or ""),
+            origin_country=str(i.get("origin_country") or "CN").upper(),
+            cost_inr=float(i.get("cost") or 0),
         )
         for i in raw_inputs
     ]
@@ -158,41 +128,44 @@ async def evaluate_and_capture_lead(request: Request):
     cur.execute("SELECT * FROM psr_rules WHERE hs_6_prefix = %s LIMIT 1;", (hs_6,))
     rule = cur.fetchone()
     if not rule:
-        rule = {
-            "rule_type": "CTH",
-            "max_non_originating_pct": 50.0,
-            "exception_hs_codes": [],
-            "legal_text": "Default Chapter Rule: Change in Tariff Heading (CTH) or MaxNOM 50%",
-        }
+        rule = {"rule_type": "CTH", "max_non_originating_pct": 50.0, "exception_hs_codes": []}
 
-    psr_req = PsrEvaluationRequest(final_hs_code=hs_code, ex_works_price_inr=ex_works_price, annual_shipment_val_inr=annual_shipment_value, inputs=bom_objects, direction=direction)
-    eval_res = evaluate_psr(psr_req, rule["rule_type"], float(rule["max_non_originating_pct"] or 50.0), rule.get("exception_hs_codes") or []).model_dump()
+    psr_req = PsrEvaluationRequest(
+        final_hs_code=hs_code,
+        ex_works_price_inr=ex_works_price,
+        annual_shipment_val_inr=annual_shipment_value,
+        inputs=bom_objects,
+        direction=direction,
+    )
+    eval_res = evaluate_psr(
+        psr_req,
+        rule["rule_type"],
+        float(rule["max_non_originating_pct"] or 50.0),
+        rule.get("exception_hs_codes") or [],
+    ).model_dump()
 
     bom_payload = json.dumps({
         "ex_works_price": ex_works_price,
-        "inputs": [
-            {"name": b.name, "hs_code": b.hs_code, "origin_country": b.origin_country, "cost": b.cost_inr}
-            for b in bom_objects
-        ],
+        "inputs": [{"name": b.name, "hs_code": b.hs_code, "origin_country": b.origin_country, "cost": b.cost_inr} for b in bom_objects],
     })
 
-    cur.execute("ALTER TABLE leads ADD COLUMN IF NOT EXISTS bom_payload JSONB;")
     cur.execute(
         """
         INSERT INTO leads (
             work_email, company_name, gstin_or_iec, direction,
-            queried_hs_code, annual_export_val_inr, eligibility_status,
-            estimated_duty_saved_inr, bom_payload
+            queried_hs_code, annual_export_val_inr, annual_shipment_val_inr,
+            eligibility_status, estimated_duty_saved_inr, bom_payload
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
         RETURNING id;
         """,
         (
             work_email,
             company_name,
-            gstin_or_iec,
+            phone,
             direction,
             hs_code,
+            annual_shipment_value,
             annual_shipment_value,
             eval_res["status"],
             duty_saved,
@@ -233,5 +206,5 @@ def download_report(lead_id: str):
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
