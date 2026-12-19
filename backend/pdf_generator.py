@@ -94,7 +94,7 @@ def build_audit_pdf(lead: dict) -> bytes:
             "<b>Book Your IND-EU Statement on Origin &amp; Customs Readiness Audit</b><br/>"
             "Prepared by: <b>Harish &mdash; IND-EU FTA &amp; Origin Compliance Specialist</b><br/>"
             "Need help setting up your self-certified Statement on Origin, supplier declarations, or BoM restructuring? "
-            "Email <b>sourav1972h@yahoo.com</b> or message on Telegram <b>@Hkc 21 (https://t.me)</b> to schedule a 15-minute audit review.",
+            "Email <b>sourav1972h@yahoo.com</b> or message on Telegram <b>@Hkc 21 (@Hkc21)</b> to schedule a 15-minute audit review.",
             ParagraphStyle("CTA", parent=body_style, textColor=colors.HexColor("#0f172a"), fontSize=9.5)
         )
     ]], colWidths=[515])
