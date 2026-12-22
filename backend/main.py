@@ -258,7 +258,8 @@ def upsert_sku_snapshot(payload: SkuSnapshotRequest):
     sku_code = payload.sku_code.strip().upper()
     inputs_dicts = [item.dict() for item in payload.inputs]
 
-    with _get_sku_pg_conn() as conn:
+    conn = get_db()
+    try:
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -383,17 +384,22 @@ def upsert_sku_snapshot(payload: SkuSnapshotRequest):
                 )
 
         conn.commit()
-
-    return {
-        "sku_id": str(sku_id),
-        "version_no": next_ver,
-        "status": eval_out["status"],
-        "non_orig_pct": eval_out["non_orig_pct"],
-        "max_cap": eval_out["max_cap"],
-        "headroom_pct": eval_out["headroom_pct"],
-        "duty_at_risk_inr": eval_out["duty_at_risk_inr"],
-        "alert": eval_out["alert"]
-    }
+        return {
+            "sku_id": str(sku_id),
+            "version_no": next_ver,
+            "status": eval_out["status"],
+            "non_orig_pct": eval_out["non_orig_pct"],
+            "max_cap": eval_out["max_cap"],
+            "headroom_pct": eval_out["headroom_pct"],
+            "duty_at_risk_inr": eval_out["duty_at_risk_inr"],
+            "alert": eval_out["alert"]
+        }
+    except Exception as exc:
+        conn.rollback()
+        import traceback
+        raise _HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc} | {traceback.format_exc().splitlines()[-3:]}")
+    finally:
+        conn.close()
 
 
 @app.get("/api/sku/alerts")
@@ -402,7 +408,8 @@ def get_sku_alerts(work_email: str):
     if not email:
         raise _HTTPException(status_code=400, detail="work_email is required")
 
-    with _get_sku_pg_conn() as conn:
+    conn = get_db()
+    try:
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -432,5 +439,6 @@ def get_sku_alerts(work_email: str):
                 (email,)
             )
             alerts = cur.fetchall()
-
-    return {"skus": skus, "alerts": alerts}
+        return {"skus": skus, "alerts": alerts}
+    finally:
+        conn.close()
