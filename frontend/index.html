@@ -300,26 +300,48 @@ async function saveCurrentSkuSnapshot() {
   const skuCode = document.getElementById("sku-code-input").value.trim();
   const changeReason = document.getElementById("sku-reason-input").value.trim() || "Initial Baseline";
 
-  const workEmail = (document.querySelector('[name="work_email"], #work_email, #work-email, input[type="email"]')?.value || "").trim();
-  const finalHsCode = (document.querySelector('[name="hs_code"], #hs_code, #hs-code, input[placeholder*="HS"], input[placeholder*="8481"]')?.value || "").trim();
-  const direction = document.querySelector('[name="direction"], #direction')?.value || "IN_TO_EU";
-  const exWorks = parseFloat(document.querySelector('[name="ex_works_price"], #ex_works_price, #ex-works')?.value || "0");
-  const annualVal = parseFloat(document.querySelector('[name="annual_shipment_val"], #annual_shipment_val, #annual-val')?.value || "0");
+  const workEmail = (document.getElementById("workEmail")?.value || "").trim();
+  const rawQuery = (document.getElementById("query")?.value || "").trim();
+  const finalHsCode = (rawQuery.match(/\d{4,10}/)?.[0] || rawQuery);
+  const direction = (document.getElementById("direction")?.value || "IN_TO_EU").trim();
+  const exWorks = parseFloat(String(document.getElementById("exWorksPrice")?.value || "0").replace(/,/g, "")) || 0;
+  const annualVal = parseFloat(String(document.getElementById("annualValue")?.value || "0").replace(/,/g, "")) || 0;
 
   if (!workEmail || !skuCode || !finalHsCode || !exWorks) {
     banner.style.display = "block";
     banner.style.background = "#fef2f2";
     banner.style.color = "#991b1b";
-    banner.innerText = "Please complete Step 1 & Step 2 (Email, HS Code, Ex-Works Price) and enter a SKU Code before saving.";
+    banner.innerText = `Missing field(s) — Email: "${workEmail}", HS: "${finalHsCode}", Ex-Works: "${exWorks}", SKU: "${skuCode}".`;
     return;
   }
 
+  // Collect all BoM rows in Step 2 (excludes top Step 1/2 static IDs)
+  const staticIds = new Set(["direction", "query", "annualValue", "exWorksPrice", "workEmail", "companyName", "phone", "sku-code-input", "sku-reason-input"]);
   const inputs = [];
-  document.querySelectorAll(".bom-row, [data-bom-row], #bom-rows > div, #bom-list > div").forEach(row => {
-    const hs = row.querySelector('input[placeholder*="HS"], .bom-hs, input[type="text"]')?.value?.trim();
-    const origin = row.querySelector('select, .bom-origin')?.value?.trim() || "IN";
-    const cost = parseFloat(row.querySelector('input[type="number"], .bom-cost')?.value || "0");
-    if (hs && cost > 0) inputs.push({ hs_code: hs, origin, cost_inr: cost });
+  const rows = new Set();
+  document.querySelectorAll("input, select").forEach(el => {
+    if (el.id && staticIds.has(el.id)) return;
+    const row = el.closest("tr, .bom-row, [data-bom-row], .grid, .flex") || el.parentElement;
+    if (row) rows.add(row);
+  });
+
+  rows.forEach(row => {
+    const numEl = row.querySelector('input[type="number"]');
+    if (!numEl || staticIds.has(numEl.id)) return;
+    const cost = parseFloat(String(numEl.value || "0").replace(/,/g, "")) || 0;
+    if (cost <= 0) return;
+
+    const textEls = Array.from(row.querySelectorAll('input[type="text"], input:not([type])')).filter(i => !staticIds.has(i.id));
+    let hs = "";
+    let desc = "";
+    textEls.forEach(inp => {
+      const v = inp.value.trim();
+      if (!v) return;
+      if (/^\d{4,10}$/.test(v.replace(/[.-]/g, ""))) hs = v;
+      else if (!desc) desc = v;
+    });
+    const origin = (row.querySelector("select")?.value || "IN").trim().toUpperCase();
+    inputs.push({ line_sku: desc, hs_code: hs || "0000", origin, cost_inr: cost });
   });
 
   const baseUrl = typeof API_BASE !== "undefined" ? API_BASE : "";
@@ -340,6 +362,13 @@ async function saveCurrentSkuSnapshot() {
     });
     const data = await res.json();
     banner.style.display = "block";
+
+    if (!res.ok) {
+      banner.style.background = "#fef2f2";
+      banner.style.color = "#991b1b";
+      banner.innerText = "API Error: " + (data.detail || JSON.stringify(data));
+      return;
+    }
 
     if (data.alert) {
       const isCrit = data.alert.severity === "CRITICAL";
