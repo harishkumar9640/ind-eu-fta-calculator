@@ -5,104 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>IND–EU FTA Tariff Savings & Statement on Origin Calculator</title>
   <script src="https://cdn.tailwindcss.com">
-async function loadSavedSkus() {
-  const panel = document.getElementById("sku-history-panel");
-  const lookupInput = document.getElementById("sku-lookup-email");
-  const email = (lookupInput.value || document.getElementById("workEmail")?.value || "").trim();
-
-  if (!email) {
-    panel.style.display = "block";
-    panel.innerHTML = '<div style="padding:10px; background:#fef2f2; color:#991b1b; border-radius:6px; font-size:13px;">Please enter your work email to load saved SKUs.</div>';
-    return;
-  }
-  if (!lookupInput.value) lookupInput.value = email;
-
-  panel.style.display = "block";
-  panel.innerHTML = '<div style="font-size:13px; color:#475569;">Loading monitored SKUs &amp; substitution alerts...</div>';
-
-  const baseUrl = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
-    ? "http://localhost:8000"
-    : "https://onrender.com";
-
-  try {
-    const res = await fetch(`${baseUrl}/api/sku/alerts?work_email=${encodeURIComponent(email)}`);
-    const data = await res.json();
-
-    if (!res.ok) {
-      panel.innerHTML = `<div style="padding:10px; background:#fef2f2; color:#991b1b; border-radius:6px; font-size:13px;">${data.detail || "Unable to load SKUs."}</div>`;
-      return;
-    }
-
-    const skus = data.skus || [];
-    const alerts = data.alerts || [];
-
-    if (!skus.length) {
-      panel.innerHTML = `<div style="padding:10px; background:#f1f5f9; color:#334155; border-radius:6px; font-size:13px;">No saved SKUs found for <strong>${email}</strong> yet. Save your first SKU snapshot above.</div>`;
-      return;
-    }
-
-    let out = "";
-    if (alerts.length) {
-      out += `<div style="margin-bottom:10px; padding:10px; background:#fef2f2; border:1px solid #ef4444; border-radius:6px; font-size:13px; color:#991b1b;">
-        <strong>Open Mid-Year Substitution Alerts (${alerts.length}):</strong>
-        <ul style="margin:6px 0 0 18px; padding:0;">
-          ${alerts.map(a => `<li style="margin-bottom:4px;"><strong>[${a.severity}] ${a.sku_code}:</strong> ${a.alert_summary}</li>`).join("")}
-        </ul>
-      </div>`;
-    }
-
-    out += `<div style="overflow-x:auto;">
-      <table style="width:100%; border-collapse:collapse; font-size:12.5px; background:#fff; border:1px solid #cbd5e1;">
-        <thead>
-          <tr style="background:#0f172a; color:#fff; text-align:left;">
-            <th style="padding:8px;">SKU Code</th>
-            <th style="padding:8px;">HS Code</th>
-            <th style="padding:8px;">Ex-Works (INR)</th>
-            <th style="padding:8px;">Non-Orig %</th>
-            <th style="padding:8px;">Status</th>
-            <th style="padding:8px;">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${skus.map(s => {
-            const badgeBg = s.current_status === "PASS" ? "#dcfce7" : (s.current_status === "BORDERLINE" ? "#fef3c7" : "#fee2e2");
-            const badgeCol = s.current_status === "PASS" ? "#166534" : (s.current_status === "BORDERLINE" ? "#92400e" : "#991b1b");
-            return `<tr style="border-bottom:1px solid #e2e8f0;">
-              <td style="padding:8px; font-weight:600; color:#0f172a;">${s.sku_code}</td>
-              <td style="padding:8px;">${s.final_hs_code}</td>
-              <td style="padding:8px;">₹${Number(s.current_ex_works_inr || 0).toLocaleString("en-IN")}</td>
-              <td style="padding:8px;">${s.current_non_orig_pct}% / ${s.max_non_orig_pct}%</td>
-              <td style="padding:8px;"><span style="padding:2px 8px; border-radius:999px; font-weight:600; background:${badgeBg}; color:${badgeCol};">${s.current_status}</span></td>
-              <td style="padding:8px;">
-                <button type="button" onclick="prefillSkuForSim('${s.sku_code}', '${s.final_hs_code}', '${s.current_ex_works_inr}', '${s.annual_shipment_val_inr}')" style="padding:4px 8px; background:#0284c7; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11.5px;">
-                  Simulate Change
-                </button>
-              </td>
-            </tr>`;
-          }).join("")}
-        </tbody>
-      </table>
-    </div>`;
-
-    panel.innerHTML = out;
-  } catch (err) {
-    panel.innerHTML = `<div style="padding:10px; background:#fef2f2; color:#991b1b; border-radius:6px; font-size:13px;">Error loading saved SKUs: ${err.message}</div>`;
-  }
-}
-
-function prefillSkuForSim(skuCode, hsCode, exWorks, annualVal) {
-  document.getElementById("sku-code-input").value = skuCode;
-  document.getElementById("sku-reason-input").value = "Mid-year supplier / cost simulation";
-  if (document.getElementById("query")) document.getElementById("query").value = hsCode;
-  if (document.getElementById("exWorksPrice")) document.getElementById("exWorksPrice").value = exWorks;
-  if (document.getElementById("annualValue")) document.getElementById("annualValue").value = annualVal;
-  const banner = document.getElementById("sku-alert-banner");
-  banner.style.display = "block";
-  banner.style.background = "#eff6ff";
-  banner.style.border = "1px solid #3b82f6";
-  banner.style.color = "#1e40af";
-  banner.innerText = `Loaded ${skuCode} into the calculator above. Adjust any BoM input cost or origin country, then click "Save / Re-Check SKU" to run a mid-year substitution check.`;
-}
 </script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen">
@@ -378,7 +280,7 @@ function prefillSkuForSim(skuCode, hsCode, exWorks, annualVal) {
   </div>
   
   <div id="sku-alert-banner" style="display: none; padding: 12px; border-radius: 6px; font-size: 13px; margin-top: 10px;"></div>
-  <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed #cbd5e1;">
+  <div id="sku-lookup-bar" style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed #cbd5e1;">
     <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
       <input type="email" id="sku-lookup-email" placeholder="Returning MSME? Enter work email to load saved SKUs" style="flex: 1; min-width: 220px; padding: 8px; border: 1px solid #94a3b8; border-radius: 6px; font-size: 13px;" />
       <button type="button" onclick="loadSavedSkus()" style="padding: 8px 14px; background: #0f172a; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px;">
@@ -501,5 +403,106 @@ async function saveCurrentSkuSnapshot() {
 }
 </script>
 
+
+<script>
+async function loadSavedSkus() {
+  const panel = document.getElementById("sku-history-panel");
+  const lookupInput = document.getElementById("sku-lookup-email");
+  const email = (lookupInput.value || document.getElementById("workEmail")?.value || "").trim();
+
+  if (!email) {
+    panel.style.display = "block";
+    panel.innerHTML = '<div style="padding:10px; background:#fef2f2; color:#991b1b; border-radius:6px; font-size:13px;">Please enter your work email to load saved SKUs.</div>';
+    return;
+  }
+  if (!lookupInput.value) lookupInput.value = email;
+
+  panel.style.display = "block";
+  panel.innerHTML = '<div style="font-size:13px; color:#475569;">Loading monitored SKUs &amp; substitution alerts...</div>';
+
+  const baseUrl = (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+    ? "http://localhost:8000"
+    : "https://onrender.com";
+
+  try {
+    const res = await fetch(`${baseUrl}/api/sku/alerts?work_email=${encodeURIComponent(email)}`);
+    const data = await res.json();
+
+    if (!res.ok) {
+      panel.innerHTML = `<div style="padding:10px; background:#fef2f2; color:#991b1b; border-radius:6px; font-size:13px;">${data.detail || "Unable to load SKUs."}</div>`;
+      return;
+    }
+
+    const skus = data.skus || [];
+    const alerts = data.alerts || [];
+
+    if (!skus.length) {
+      panel.innerHTML = `<div style="padding:10px; background:#f1f5f9; color:#334155; border-radius:6px; font-size:13px;">No saved SKUs found for <strong>${email}</strong> yet. Save your first SKU snapshot above.</div>`;
+      return;
+    }
+
+    let out = "";
+    if (alerts.length) {
+      out += `<div style="margin-bottom:10px; padding:10px; background:#fef2f2; border:1px solid #ef4444; border-radius:6px; font-size:13px; color:#991b1b;">
+        <strong>Open Mid-Year Substitution Alerts (${alerts.length}):</strong>
+        <ul style="margin:6px 0 0 18px; padding:0;">
+          ${alerts.map(a => `<li style="margin-bottom:4px;"><strong>[${a.severity}] ${a.sku_code}:</strong> ${a.alert_summary}</li>`).join("")}
+        </ul>
+      </div>`;
+    }
+
+    out += `<div style="overflow-x:auto;">
+      <table style="width:100%; border-collapse:collapse; font-size:12.5px; background:#fff; border:1px solid #cbd5e1;">
+        <thead>
+          <tr style="background:#0f172a; color:#fff; text-align:left;">
+            <th style="padding:8px;">SKU Code</th>
+            <th style="padding:8px;">HS Code</th>
+            <th style="padding:8px;">Ex-Works (INR)</th>
+            <th style="padding:8px;">Non-Orig %</th>
+            <th style="padding:8px;">Status</th>
+            <th style="padding:8px;">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${skus.map(s => {
+            const badgeBg = s.current_status === "PASS" ? "#dcfce7" : (s.current_status === "BORDERLINE" ? "#fef3c7" : "#fee2e2");
+            const badgeCol = s.current_status === "PASS" ? "#166534" : (s.current_status === "BORDERLINE" ? "#92400e" : "#991b1b");
+            return `<tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:8px; font-weight:600; color:#0f172a;">${s.sku_code}</td>
+              <td style="padding:8px;">${s.final_hs_code}</td>
+              <td style="padding:8px;">₹${Number(s.current_ex_works_inr || 0).toLocaleString("en-IN")}</td>
+              <td style="padding:8px;">${s.current_non_orig_pct}% / ${s.max_non_orig_pct}%</td>
+              <td style="padding:8px;"><span style="padding:2px 8px; border-radius:999px; font-weight:600; background:${badgeBg}; color:${badgeCol};">${s.current_status}</span></td>
+              <td style="padding:8px;">
+                <button type="button" onclick="prefillSkuForSim('${s.sku_code}', '${s.final_hs_code}', '${s.current_ex_works_inr}', '${s.annual_shipment_val_inr}')" style="padding:4px 8px; background:#0284c7; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11.5px;">
+                  Simulate Change
+                </button>
+              </td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>`;
+
+    panel.innerHTML = out;
+  } catch (err) {
+    panel.innerHTML = `<div style="padding:10px; background:#fef2f2; color:#991b1b; border-radius:6px; font-size:13px;">Error loading saved SKUs: ${err.message}</div>`;
+  }
+}
+
+function prefillSkuForSim(skuCode, hsCode, exWorks, annualVal) {
+  document.getElementById("sku-code-input").value = skuCode;
+  document.getElementById("sku-reason-input").value = "Mid-year supplier / cost simulation";
+  if (document.getElementById("query")) document.getElementById("query").value = hsCode;
+  if (document.getElementById("exWorksPrice")) document.getElementById("exWorksPrice").value = exWorks;
+  if (document.getElementById("annualValue")) document.getElementById("annualValue").value = annualVal;
+  const banner = document.getElementById("sku-alert-banner");
+  banner.style.display = "block";
+  banner.style.background = "#eff6ff";
+  banner.style.border = "1px solid #3b82f6";
+  banner.style.color = "#1e40af";
+  banner.innerText = `Loaded ${skuCode} into the calculator above. Adjust any BoM input cost or origin country, then click "Save / Re-Check SKU" to run a mid-year substitution check.`;
+}
+</script>
 </body>
 </html>
