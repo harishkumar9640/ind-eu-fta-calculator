@@ -208,3 +208,230 @@ def download_report(lead_id: str):
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# --- SKU-Level BoM Snapshots & Mid-Year Substitution Alerts ---
+import os as _os
+import json as _json
+from typing import List as _List, Optional as _Optional
+from fastapi import HTTPException as _HTTPException
+from pydantic import BaseModel as _BaseModel
+from sku_monitor import evaluate_sku_snapshot
+
+try:
+    import psycopg as _psycopg
+    from psycopg.rows import dict_row as _dict_row
+    def _get_sku_pg_conn():
+        return _psycopg.connect(_os.environ["DATABASE_URL"], row_factory=_dict_row)
+except ImportError:
+    import psycopg2 as _psycopg2
+    from psycopg2.extras import RealDictCursor as _RealDictCursor
+    def _get_sku_pg_conn():
+        return _psycopg2.connect(_os.environ["DATABASE_URL"], cursor_factory=_RealDictCursor)
+
+
+class SkuBomLine(_BaseModel):
+    line_sku: _Optional[str] = ""
+    hs_code: str
+    origin: str
+    cost_inr: float
+    supplier_ref: _Optional[str] = ""
+
+
+class SkuSnapshotRequest(_BaseModel):
+    work_email: str
+    lead_id: _Optional[str] = None
+    sku_code: str
+    sku_description: _Optional[str] = ""
+    final_hs_code: str
+    direction: str = "IN_TO_EU"
+    annual_shipment_val_inr: float
+    ex_works_price_inr: float
+    change_reason: str = "Initial Baseline"
+    inputs: _List[SkuBomLine]
+
+
+@app.post("/api/sku/snapshot")
+def upsert_sku_snapshot(payload: SkuSnapshotRequest):
+    clean_hs = payload.final_hs_code.replace("-", "").replace(".", "").strip()
+    email = payload.work_email.strip().lower()
+    sku_code = payload.sku_code.strip().upper()
+    inputs_dicts = [item.dict() for item in payload.inputs]
+
+    with _get_sku_pg_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.rule_type, p.max_non_originating_pct, p.exception_hs_codes,
+                       t.mfn_rate, t.fta_rate
+                FROM public.psr_rules p
+                LEFT JOIN public.tariff_schedules t
+                  ON REPLACE(REPLACE(t.hs_code, '-', ''), '.', '') = REPLACE(REPLACE(p.hs_code, '-', ''), '.', '')
+                 AND t.direction = p.direction
+                WHERE REPLACE(REPLACE(p.hs_code, '-', ''), '.', '') LIKE %s
+                  AND p.direction = %s
+                LIMIT 1
+                """,
+                (f"{clean_hs[:6]}%", payload.direction)
+            )
+            rule_row = cur.fetchone() or {
+                "rule_type": "CTH",
+                "max_non_originating_pct": 50.0,
+                "exception_hs_codes": [],
+                "mfn_rate": 6.5,
+                "fta_rate": 0.0
+            }
+
+            cur.execute(
+                "SELECT * FROM public.sku_profiles WHERE work_email = %s AND sku_code = %s",
+                (email, sku_code)
+            )
+            existing_sku = cur.fetchone()
+            prev_status = existing_sku["current_status"] if existing_sku else None
+
+            eval_out = evaluate_sku_snapshot(
+                final_hs_code=clean_hs,
+                direction=payload.direction,
+                annual_shipment_val_inr=payload.annual_shipment_val_inr,
+                ex_works_price_inr=payload.ex_works_price_inr,
+                inputs=inputs_dicts,
+                psr_rule=dict(rule_row),
+                mfn_duty_rate=float(rule_row.get("mfn_rate") or 0.0),
+                fta_duty_rate=float(rule_row.get("fta_rate") or 0.0),
+                previous_status=prev_status,
+                sku_code=sku_code,
+                change_reason=payload.change_reason
+            )
+
+            if existing_sku:
+                sku_id = existing_sku["id"]
+                cur.execute(
+                    """
+                    UPDATE public.sku_profiles
+                    SET current_ex_works_inr = %s,
+                        annual_shipment_val_inr = %s,
+                        current_status = %s,
+                        current_non_orig_pct = %s,
+                        max_non_orig_pct = %s,
+                        updated_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (
+                        payload.ex_works_price_inr,
+                        payload.annual_shipment_val_inr,
+                        eval_out["status"],
+                        eval_out["non_orig_pct"],
+                        eval_out["max_cap"],
+                        sku_id
+                    )
+                )
+                cur.execute(
+                    "SELECT COALESCE(MAX(version_no), 0) + 1 AS next_ver FROM public.sku_bom_snapshots WHERE sku_id = %s",
+                    (sku_id,)
+                )
+                next_ver = cur.fetchone()["next_ver"]
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO public.sku_profiles (
+                        lead_id, work_email, sku_code, sku_description, final_hs_code,
+                        direction, annual_shipment_val_inr, current_ex_works_inr,
+                        current_status, current_non_orig_pct, max_non_orig_pct
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (
+                        payload.lead_id, email, sku_code, payload.sku_description, clean_hs,
+                        payload.direction, payload.annual_shipment_val_inr, payload.ex_works_price_inr,
+                        eval_out["status"], eval_out["non_orig_pct"], eval_out["max_cap"]
+                    )
+                )
+                sku_id = cur.fetchone()["id"]
+                next_ver = 1
+
+            cur.execute(
+                """
+                INSERT INTO public.sku_bom_snapshots (
+                    sku_id, version_no, change_reason, ex_works_price_inr,
+                    bom_inputs, eligibility_status, non_orig_pct, headroom_pct
+                )
+                VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    sku_id, next_ver, payload.change_reason, payload.ex_works_price_inr,
+                    _json.dumps(inputs_dicts), eval_out["status"],
+                    eval_out["non_orig_pct"], eval_out["headroom_pct"]
+                )
+            )
+            snapshot_id = cur.fetchone()["id"]
+
+            if eval_out["alert"]:
+                al = eval_out["alert"]
+                cur.execute(
+                    """
+                    INSERT INTO public.substitution_alerts (
+                        sku_id, snapshot_id, severity, previous_status,
+                        new_status, duty_at_risk_inr, alert_summary
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        sku_id, snapshot_id, al["severity"], al["previous_status"],
+                        al["new_status"], al["duty_at_risk_inr"], al["alert_summary"]
+                    )
+                )
+
+        conn.commit()
+
+    return {
+        "sku_id": str(sku_id),
+        "version_no": next_ver,
+        "status": eval_out["status"],
+        "non_orig_pct": eval_out["non_orig_pct"],
+        "max_cap": eval_out["max_cap"],
+        "headroom_pct": eval_out["headroom_pct"],
+        "duty_at_risk_inr": eval_out["duty_at_risk_inr"],
+        "alert": eval_out["alert"]
+    }
+
+
+@app.get("/api/sku/alerts")
+def get_sku_alerts(work_email: str):
+    email = work_email.strip().lower()
+    if not email:
+        raise _HTTPException(status_code=400, detail="work_email is required")
+
+    with _get_sku_pg_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT sp.id, sp.sku_code, sp.sku_description, sp.final_hs_code,
+                       sp.direction, sp.annual_shipment_val_inr, sp.current_ex_works_inr,
+                       sp.current_status, sp.current_non_orig_pct, sp.max_non_orig_pct,
+                       sp.updated_at,
+                       (SELECT bom_inputs FROM public.sku_bom_snapshots
+                        WHERE sku_id = sp.id ORDER BY version_no DESC LIMIT 1) AS latest_inputs
+                FROM public.sku_profiles sp
+                WHERE sp.work_email = %s
+                ORDER BY sp.updated_at DESC
+                """,
+                (email,)
+            )
+            skus = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT sa.id, sp.sku_code, sa.severity, sa.previous_status,
+                       sa.new_status, sa.duty_at_risk_inr, sa.alert_summary, sa.created_at
+                FROM public.substitution_alerts sa
+                JOIN public.sku_profiles sp ON sp.id = sa.sku_id
+                WHERE sp.work_email = %s AND sa.is_resolved = FALSE
+                ORDER BY sa.created_at DESC
+                """,
+                (email,)
+            )
+            alerts = cur.fetchall()
+
+    return {"skus": skus, "alerts": alerts}

@@ -84,3 +84,49 @@ INSERT INTO psr_rules (hs_6_prefix, rule_type, max_non_originating_pct, exceptio
 ('640399', 'COMPOUND_AND', 50.00, '["6406"]', 'Manufacture from materials of any heading, except uppers/parts of heading 6406, AND non-originating materials <= 50% of ex-works price.'),
 ('090411', 'WHOLLY_OBTAINED', 0.00, '[]', 'Wholly obtained in India or the European Union.'),
 ('150920', 'WHOLLY_OBTAINED', 0.00, '[]', 'Obtained entirely from olives harvested in the EU or India.');
+
+-- SKU-Level BoM Snapshots & Mid-Year Substitution Alerts
+CREATE TABLE IF NOT EXISTS public.sku_profiles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    lead_id UUID REFERENCES public.leads(id) ON DELETE SET NULL,
+    work_email TEXT NOT NULL,
+    sku_code TEXT NOT NULL,
+    sku_description TEXT DEFAULT '',
+    final_hs_code TEXT NOT NULL,
+    direction TEXT NOT NULL DEFAULT 'IN_TO_EU',
+    annual_shipment_val_inr NUMERIC(15, 2) NOT NULL,
+    current_ex_works_inr NUMERIC(15, 2) NOT NULL,
+    current_status TEXT NOT NULL,
+    current_non_orig_pct NUMERIC(6, 2) DEFAULT 0,
+    max_non_orig_pct NUMERIC(6, 2) DEFAULT 100,
+    is_monitored BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (work_email, sku_code)
+);
+
+CREATE TABLE IF NOT EXISTS public.sku_bom_snapshots (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sku_id UUID NOT NULL REFERENCES public.sku_profiles(id) ON DELETE CASCADE,
+    version_no INT NOT NULL DEFAULT 1,
+    change_reason TEXT DEFAULT 'Initial Baseline',
+    ex_works_price_inr NUMERIC(15, 2) NOT NULL,
+    bom_inputs JSONB NOT NULL,
+    eligibility_status TEXT NOT NULL,
+    non_orig_pct NUMERIC(6, 2) DEFAULT 0,
+    headroom_pct NUMERIC(6, 2) DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.substitution_alerts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sku_id UUID NOT NULL REFERENCES public.sku_profiles(id) ON DELETE CASCADE,
+    snapshot_id UUID NOT NULL REFERENCES public.sku_bom_snapshots(id) ON DELETE CASCADE,
+    severity TEXT NOT NULL,
+    previous_status TEXT NOT NULL,
+    new_status TEXT NOT NULL,
+    duty_at_risk_inr NUMERIC(15, 2) DEFAULT 0,
+    alert_summary TEXT NOT NULL,
+    is_resolved BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);

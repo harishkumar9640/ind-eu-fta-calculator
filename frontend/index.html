@@ -264,6 +264,22 @@
                class="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2.5 rounded-lg shadow-sm transition">
               Download Official PDF Audit Report &darr;
             </a>
+
+<div id="sku-watch-card" style="margin-top: 20px; padding: 16px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc;">
+  <h4 style="margin: 0 0 8px 0; color: #0f172a;">Save SKU Snapshot &amp; Mid-Year Substitution Monitor</h4>
+  <p style="font-size: 13px; color: #475569; margin: 0 0 12px 0;">
+    Save this product's BoM baseline. Re-run anytime an input cost or supplier origin changes mid-year to catch Statement on Origin breaches before customs audits.
+  </p>
+  <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+    <input type="text" id="sku-code-input" placeholder="SKU Code (e.g. SKU-VALVE-304)" style="flex: 1; min-width: 180px; padding: 8px; border: 1px solid #94a3b8; border-radius: 6px;" />
+    <input type="text" id="sku-reason-input" placeholder="Note (e.g. Initial Baseline / Q3 CN->IN switch)" style="flex: 1; min-width: 200px; padding: 8px; border: 1px solid #94a3b8; border-radius: 6px;" />
+    <button type="button" onclick="saveCurrentSkuSnapshot()" style="padding: 8px 16px; background: #0284c7; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">
+      Save / Re-Check SKU
+    </button>
+  </div>
+  <div id="sku-alert-banner" style="display: none; padding: 12px; border-radius: 6px; font-size: 13px; margin-top: 10px;"></div>
+</div>
+
           </div>
         `;
         outEl.classList.remove("hidden");
@@ -277,5 +293,75 @@
       }
     }
   </script>
+
+<script>
+async function saveCurrentSkuSnapshot() {
+  const banner = document.getElementById("sku-alert-banner");
+  const skuCode = document.getElementById("sku-code-input").value.trim();
+  const changeReason = document.getElementById("sku-reason-input").value.trim() || "Initial Baseline";
+
+  const workEmail = (document.querySelector('[name="work_email"], #work_email, #work-email, input[type="email"]')?.value || "").trim();
+  const finalHsCode = (document.querySelector('[name="hs_code"], #hs_code, #hs-code, input[placeholder*="HS"], input[placeholder*="8481"]')?.value || "").trim();
+  const direction = document.querySelector('[name="direction"], #direction')?.value || "IN_TO_EU";
+  const exWorks = parseFloat(document.querySelector('[name="ex_works_price"], #ex_works_price, #ex-works')?.value || "0");
+  const annualVal = parseFloat(document.querySelector('[name="annual_shipment_val"], #annual_shipment_val, #annual-val')?.value || "0");
+
+  if (!workEmail || !skuCode || !finalHsCode || !exWorks) {
+    banner.style.display = "block";
+    banner.style.background = "#fef2f2";
+    banner.style.color = "#991b1b";
+    banner.innerText = "Please complete Step 1 & Step 2 (Email, HS Code, Ex-Works Price) and enter a SKU Code before saving.";
+    return;
+  }
+
+  const inputs = [];
+  document.querySelectorAll(".bom-row, [data-bom-row], #bom-rows > div, #bom-list > div").forEach(row => {
+    const hs = row.querySelector('input[placeholder*="HS"], .bom-hs, input[type="text"]')?.value?.trim();
+    const origin = row.querySelector('select, .bom-origin')?.value?.trim() || "IN";
+    const cost = parseFloat(row.querySelector('input[type="number"], .bom-cost')?.value || "0");
+    if (hs && cost > 0) inputs.push({ hs_code: hs, origin, cost_inr: cost });
+  });
+
+  const baseUrl = typeof API_BASE !== "undefined" ? API_BASE : "";
+  try {
+    const res = await fetch(`${baseUrl}/api/sku/snapshot`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        work_email: workEmail,
+        sku_code: skuCode,
+        final_hs_code: finalHsCode,
+        direction,
+        annual_shipment_val_inr: annualVal,
+        ex_works_price_inr: exWorks,
+        change_reason: changeReason,
+        inputs
+      })
+    });
+    const data = await res.json();
+    banner.style.display = "block";
+
+    if (data.alert) {
+      const isCrit = data.alert.severity === "CRITICAL";
+      banner.style.background = isCrit ? "#fef2f2" : "#fffbeb";
+      banner.style.border = isCrit ? "1px solid #ef4444" : "1px solid #f59e0b";
+      banner.style.color = isCrit ? "#991b1b" : "#92400e";
+      banner.innerHTML = `<strong>${data.alert.severity} ALERT (v${data.version_no}):</strong> ${data.alert.alert_summary}
+        <br><a href="https://t.me" target="_blank" style="color:#0284c7; font-weight:600;">Book a BoM Restructuring Audit with Harish (@Hkc21) -&gt;</a>`;
+    } else {
+      banner.style.background = "#ecfdf5";
+      banner.style.border = "1px solid #10b981";
+      banner.style.color = "#065f46";
+      banner.innerHTML = `Saved <strong>${skuCode} (v${data.version_no})</strong> — Status: <strong>${data.status}</strong> | Non-Originating Share: ${data.non_orig_pct}% (Headroom: ${data.headroom_pct}%). Edit any BoM cost or origin above and click again to simulate a mid-year substitution.`;
+    }
+  } catch (err) {
+    banner.style.display = "block";
+    banner.style.background = "#fef2f2";
+    banner.style.color = "#991b1b";
+    banner.innerText = "Error saving SKU snapshot: " + err.message;
+  }
+}
+</script>
+
 </body>
 </html>
