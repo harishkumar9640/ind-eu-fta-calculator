@@ -3,7 +3,6 @@ from psr_engine import evaluate_psr, PsrEvaluationRequest, BomInput
 
 BORDERLINE_BUFFER_PCT = 5.0
 
-
 def evaluate_sku_snapshot(
     final_hs_code: str,
     direction: str,
@@ -17,49 +16,48 @@ def evaluate_sku_snapshot(
     sku_code: str = "",
     change_reason: str = "Initial Baseline"
 ) -> Dict[str, Any]:
-    """
-    Runs evaluate_psr on an SKU's BoM inputs, calculates headroom below MaxNOM cap,
-    and generates a substitution alert if status degraded or entered borderline territory.
-    """
     bom_objects = [
         BomInput(
-            hs_code=str(item.get("hs_code", "")).strip(),
-            origin=str(item.get("origin", "IN")).strip().upper(),
+            name=str(item.get("line_sku") or item.get("name") or item.get("description") or "Input Material"),
+            hs_code=str(item.get("hs_code", "0000")).strip().ljust(4, "0"),
+            origin_country=str(item.get("origin") or item.get("origin_country") or "IN").strip().upper(),
             cost_inr=float(item.get("cost_inr", 0.0)),
-            description=str(item.get("line_sku") or item.get("description") or "")
         )
         for item in inputs
+        if float(item.get("cost_inr", 0.0)) > 0
     ]
 
+    clean_final_hs = final_hs_code.strip().ljust(6, "0")
     req = PsrEvaluationRequest(
-        final_hs_code=final_hs_code,
+        direction=direction,
+        final_hs_code=clean_final_hs,
         ex_works_price_inr=float(ex_works_price_inr),
         annual_shipment_val_inr=float(annual_shipment_val_inr),
-        inputs=bom_objects,
-        direction=direction
+        bom_inputs=bom_objects,
     )
 
     rule_type = psr_rule.get("rule_type", "CTH")
-    max_cap = float(psr_rule.get("max_non_originating_pct") or 100.0)
+    raw_cap = psr_rule.get("max_non_originating_pct")
+    max_cap_opt = float(raw_cap) if raw_cap is not None else None
+    max_cap_display = max_cap_opt if max_cap_opt is not None else 100.0
     exceptions = psr_rule.get("exception_hs_codes") or []
 
-    raw_result = evaluate_psr(
-        psr_req=req,
+    res = evaluate_psr(
+        req=req,
         rule_type=rule_type,
-        max_non_originating_pct=max_cap,
-        exception_hs_codes=exceptions
+        max_non_originating_pct=max_cap_opt,
+        exception_hs_codes=exceptions,
     )
 
-    result = raw_result if isinstance(raw_result, dict) else raw_result.dict()
-    status = str(result.get("status") or result.get("eligibility_status") or "FAIL").upper()
-    non_orig_pct = float(result.get("non_originating_pct") or result.get("non_orig_pct") or 0.0)
-    headroom_pct = round(max_cap - non_orig_pct, 2)
+    status = res.status.upper()
+    non_orig_pct = float(res.non_originating_pct)
+    headroom_pct = round(max_cap_display - non_orig_pct, 2)
 
     duty_spread = max(0.0, (float(mfn_duty_rate or 0.0) - float(fta_duty_rate or 0.0)) / 100.0)
     duty_at_risk = round(float(annual_shipment_val_inr) * duty_spread, 2)
 
     effective_status = status
-    if status == "PASS" and max_cap < 100.0 and 0 <= headroom_pct <= BORDERLINE_BUFFER_PCT:
+    if status == "PASS" and max_cap_opt is not None and 0 <= headroom_pct <= BORDERLINE_BUFFER_PCT:
         effective_status = "BORDERLINE"
 
     alert = None
@@ -73,7 +71,7 @@ def evaluate_sku_snapshot(
                 "alert_summary": (
                     f"ORIGIN BREACH on {sku_code}: Status dropped {previous_status} -> FAIL "
                     f"after '{change_reason}'. Non-originating share is {non_orig_pct:.1f}% vs "
-                    f"{max_cap:.1f}% cap. Rs {duty_at_risk:,.0f} annual duty savings at risk."
+                    f"{max_cap_display:.1f}% cap. Rs {duty_at_risk:,.0f} annual duty savings at risk."
                 )
             }
         elif previous_status == "PASS" and effective_status == "BORDERLINE":
@@ -84,7 +82,7 @@ def evaluate_sku_snapshot(
                 "duty_at_risk_inr": duty_at_risk,
                 "alert_summary": (
                     f"MARGIN EROSION on {sku_code}: Headroom narrowed to {headroom_pct:.1f}% "
-                    f"below {max_cap:.1f}% cap after '{change_reason}'."
+                    f"below {max_cap_display:.1f}% cap after '{change_reason}'."
                 )
             }
         elif previous_status == "FAIL" and effective_status in ("PASS", "BORDERLINE"):
@@ -100,10 +98,10 @@ def evaluate_sku_snapshot(
             }
 
     return {
-        "psr_result": result,
+        "psr_result": res.model_dump() if hasattr(res, "model_dump") else res.dict(),
         "status": effective_status,
         "non_orig_pct": non_orig_pct,
-        "max_cap": max_cap,
+        "max_cap": max_cap_display,
         "headroom_pct": headroom_pct,
         "duty_at_risk_inr": duty_at_risk if effective_status == "FAIL" else 0.0,
         "alert": alert
