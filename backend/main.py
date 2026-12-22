@@ -267,7 +267,7 @@ def upsert_sku_snapshot(payload: SkuSnapshotRequest):
                        t.mfn_rate, t.fta_base_rate AS fta_rate
                 FROM public.psr_rules p
                 LEFT JOIN public.tariff_schedules t
-                  ON REPLACE(REPLACE(t.hs_code, '-', ''), '.', '') LIKE (p.hs_6_prefix || '%')
+                  ON REPLACE(REPLACE(t.hs_code, '-', ''), '.', '') LIKE (p.hs_6_prefix || '%%')
                  AND t.direction = %s
                 WHERE p.hs_6_prefix = %s
                 LIMIT 1
