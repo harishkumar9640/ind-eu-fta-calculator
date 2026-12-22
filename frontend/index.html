@@ -422,7 +422,7 @@ async function loadSavedSkus() {
 
   const baseUrl = (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
     ? "http://localhost:8000"
-    : "https://onrender.com";
+    : "https://ind-eu-fta-calculator.onrender.com";
 
   try {
     const res = await fetch(`${baseUrl}/api/sku/alerts?work_email=${encodeURIComponent(email)}`);
