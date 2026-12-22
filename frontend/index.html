@@ -344,7 +344,7 @@ async function saveCurrentSkuSnapshot() {
     inputs.push({ line_sku: desc, hs_code: hs || "0000", origin, cost_inr: cost });
   });
 
-  const baseUrl = typeof API_BASE !== "undefined" ? API_BASE : "";
+  const baseUrl = "https://ind-eu-fta-calculator.onrender.com";
   try {
     const res = await fetch(`${baseUrl}/api/sku/snapshot`, {
       method: "POST",
