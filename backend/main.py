@@ -413,24 +413,22 @@ def get_sku_alerts(work_email: str):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT sp.id, sp.sku_code, sp.sku_description, sp.final_hs_code,
-                       sp.direction, sp.annual_shipment_val_inr, sp.current_ex_works_inr,
-                       sp.current_status, sp.current_non_orig_pct, sp.max_non_orig_pct,
-                       sp.updated_at,
-                       (SELECT bom_inputs FROM public.sku_bom_snapshots
-                        WHERE sku_id = sp.id ORDER BY version_no DESC LIMIT 1) AS latest_inputs
+                SELECT sp.id::text, sp.sku_code, sp.sku_description, sp.final_hs_code,
+                       sp.direction, sp.annual_shipment_val_inr::float, sp.current_ex_works_inr::float,
+                       sp.current_status, sp.current_non_orig_pct::float, sp.max_non_orig_pct::float,
+                       sp.updated_at::text
                 FROM public.sku_profiles sp
                 WHERE sp.work_email = %s
                 ORDER BY sp.updated_at DESC
                 """,
                 (email,)
             )
-            skus = cur.fetchall()
+            skus = [dict(r) for r in cur.fetchall()]
 
             cur.execute(
                 """
-                SELECT sa.id, sp.sku_code, sa.severity, sa.previous_status,
-                       sa.new_status, sa.duty_at_risk_inr, sa.alert_summary, sa.created_at
+                SELECT sa.id::text, sp.sku_code, sa.severity, sa.previous_status,
+                       sa.new_status, sa.duty_at_risk_inr::float, sa.alert_summary, sa.created_at::text
                 FROM public.substitution_alerts sa
                 JOIN public.sku_profiles sp ON sp.id = sa.sku_id
                 WHERE sp.work_email = %s AND sa.is_resolved = FALSE
@@ -438,7 +436,9 @@ def get_sku_alerts(work_email: str):
                 """,
                 (email,)
             )
-            alerts = cur.fetchall()
+            alerts = [dict(r) for r in cur.fetchall()]
         return {"skus": skus, "alerts": alerts}
+    except Exception as exc:
+        raise _HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
     finally:
         conn.close()
